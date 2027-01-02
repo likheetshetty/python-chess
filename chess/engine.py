@@ -1812,7 +1812,7 @@ class UciProtocol(Protocol):
                 self.sent_isready = False
                 if self.state == CommandState.CANCELLING:
                     # Cancelled while waiting for readyok. Do not start searching.
-                    self.end()
+                    self.set_finished()
                     return
                 engine._position(board)
                 engine._go(limit, root_moves=root_moves)
@@ -1851,11 +1851,7 @@ class UciProtocol(Protocol):
                         self.engine._go(ponder_limit, ponder=True)
 
                 if not self.pondering:
-                    self.end()
-
-            def end(self) -> None:
-                engine.may_ponderhit = None
-                self.set_finished()
+                    self.set_finished()
 
             @override
             def cancel(self) -> None:
@@ -1866,7 +1862,7 @@ class UciProtocol(Protocol):
                     and self.engine.may_ponderhit == self.pondering
                 ):
                     self.engine.ponderhit = True
-                    self.end()
+                    self.set_finished()
                 elif not self.sent_isready:
                     self.engine.send_line("stop")
 
