@@ -1036,14 +1036,15 @@ class _Table:
         return _UINT16.unpack_from(self.data, data_ptr)[0]  # type: ignore
 
     def close(self) -> None:
-        with self.write_lock:
-            with self.read_condition:
-                while self.read_count > 0:
-                    self.read_condition.wait()
+        # Do not hold the write lock while waiting for probes to finish. They
+        # may still need it to initialize the table.
+        with self.read_condition:
+            while self.read_count > 0:
+                self.read_condition.wait()
 
-                if self.data is not None:
-                    self.data.close()
-                    self.data = None
+            if self.data is not None:
+                self.data.close()
+                self.data = None
 
     def __enter__(self) -> Self:
         return self
@@ -1195,7 +1196,7 @@ class _WdlTable(_Table):
         finally:
             with self.read_condition:
                 self.read_count -= 1
-                self.read_condition.notify()
+                self.read_condition.notify_all()
 
     def _probe_wdl_table(self, board: chess.Board) -> int:
         self.init_table_wdl()
@@ -1365,7 +1366,7 @@ class _DtzTable(_Table):
         finally:
             with self.read_condition:
                 self.read_count -= 1
-                self.read_condition.notify()
+                self.read_condition.notify_all()
 
     def _probe_dtz_table(self, board: chess.Board, wdl: int) -> tuple[int, int]:
         self.init_table_dtz()

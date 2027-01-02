@@ -1,4 +1,5 @@
 import pathlib
+import threading
 import unittest
 
 import chess
@@ -119,6 +120,40 @@ class SyzygyTestCase(unittest.TestCase):
             # Winning KBBvK.
             board = chess.Board("7k/8/8/4K2B/8/4B3/8/8 w - - 12 7")
             self.assertEqual(tables._probe_wdl_table(board), 2)
+
+    def test_close_while_probing(self):
+        probing = threading.Event()
+        resume = threading.Event()
+
+        class SlowTable(chess.syzygy._WdlTable):
+            def init_table_wdl(self):
+                probing.set()
+                resume.wait(timeout=30)
+                super().init_table_wdl()
+
+        table = SlowTable("data/syzygy/regular/KRvK.rtbw")
+        board = chess.Board("8/8/8/3k4/8/3K4/3R4/8 w - - 0 1")
+        results = []
+
+        prober = threading.Thread(target=lambda: results.append(table.probe_wdl_table(board)), daemon=True)
+        prober.start()
+        self.assertTrue(probing.wait(timeout=30))
+
+        # Let both block on the probe in progress.
+        closers = [threading.Thread(target=table.close, daemon=True) for _ in range(2)]
+        for closer in closers:
+            closer.start()
+        for closer in closers:
+            closer.join(timeout=0.1)
+            self.assertTrue(closer.is_alive())
+
+        resume.set()
+        for thread in [prober, *closers]:
+            thread.join(timeout=10)
+            self.assertFalse(thread.is_alive(), "deadlocked")
+
+        self.assertEqual(results, [2])
+        self.assertIsNone(table.data)
 
     def test_wdl_ep(self):
         with chess.syzygy.open_tablebase("data/syzygy/regular") as tables:
